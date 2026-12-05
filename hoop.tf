@@ -8,8 +8,8 @@
 #
 
 locals {
-  hoop_enabled     = try(var.settings.hoop.enabled, false) && try(var.settings.admin_user.enabled, false)
-  hoop_enterprise  = local.hoop_enabled && !try(var.settings.hoop.community, true)
+  hoop_enabled    = try(var.settings.hoop.enabled, false) && try(var.settings.admin_user.enabled, false)
+  hoop_enterprise = local.hoop_enabled && !try(var.settings.hoop.community, true)
   hoop_secret_name = replace(
     format("%s-mongodbatlas-%s-admin-conn-string",
       replace(local.secret_store_path, "/", "-"),
@@ -56,7 +56,7 @@ output "hoop_connections" {
         runbooks = "enabled"
         schema   = "enabled"
       }
-      import  = try(var.settings.hoop.import, false)
+      import = try(var.settings.hoop.import, false)
       secrets = {
         "envvar:CONNECTION_STRING" = "_envs/azure/${azurerm_key_vault_secret.atlas_cred_conn_string[0].name}"
       }

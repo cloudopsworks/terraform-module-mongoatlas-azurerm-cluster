@@ -8,7 +8,7 @@
 #
 
 variable "cloud_provider" {
-  description = "Default cloud provider for Atlas backup export bucket and copy settings. Valid values: 'AWS', 'GCP', 'AZURE'. Can be overridden per-resource in settings."
+  description = "Compatibility input. Backup export and copy use their nested cloud_provider, then settings.cloud_provider, and fall back to AWS when neither is set."
   type        = string
   default     = "AZURE"
 }
@@ -47,12 +47,12 @@ variable "project_name" {
 # Variable entries as YAML
 # settings:
 #   cluster_type: "REPLICASET"             # (Optional) Cluster type: REPLICASET | SHARDED | GEOSHARDED. Default: "REPLICASET"
-#   major_version: 7.0                     # (Optional) MongoDB major version. Default: null (uses Atlas default)
+#   major_version: "7.0"                     # (Optional) MongoDB major version. Default: null (uses Atlas default)
 #   termination_protection: true           # (Optional) Enable termination protection. Default: null
 #   version_release: "LTS"                 # (Optional) Release cadence: LTS | CONTINUOUS. Default: "LTS"
 #   encryption_at_rest_enabled: false      # (Optional) Enable encryption at rest. Default: false
-#   encryption_at_rest_provider: "AZURE"   # (Optional) Provider for encryption at rest: AWS | GCP | AZURE. Default: "AZURE" for this module
-#   cloud_provider: "AZURE"                # (Optional) Default cloud provider for backup export/copy: AWS | GCP | AZURE. Default: "AZURE"
+#   encryption_at_rest_provider: "AZURE"  # (Optional) Set AZURE explicitly for Azure encryption keys. Omitted fallback: "AWS".
+#   cloud_provider: "AZURE"  # (Optional) Set AZURE explicitly for backup export/copy. Omitted fallback: "AWS".
 #   bi_connector:
 #     enabled: false                       # (Optional) Enable BI Connector. Default: false
 #     read_preference: "secondary"         # (Optional) primary | secondary | primaryPreferred | secondaryPreferred | nearest. Default: "secondary"
@@ -62,11 +62,11 @@ variable "project_name" {
 #     auth_database: "admin"               # (Optional) Authentication database. Default: "admin"
 #     key_vault_name: "my-kv"              # (Required when enabled) Azure Key Vault name for credential storage
 #     key_vault_resource_group: "my-rg"    # (Required when enabled) Resource group containing the Key Vault
-#     use_external_rotation: false         # (Optional) When true, an external rotation manager handles the password. Default: false
-#     rotation_lambda_name: ""             # (Optional) External rotator identifier. Required when use_external_rotation is true.
-#     rotation_period: 90                  # (Optional) Password rotation period in days. Default: 90
-#     rotation_duration: "1h"              # (Optional) Duration for external rotator execution. Default: "1h"
-#     password_rotation_period: 90         # (Optional) time_rotating period in days for Terraform-managed rotation. Default: 90
+#     use_external_rotation: false  # Legacy input; the module does not read this flag.
+#     rotation_lambda_name: ""  # (Optional) Nonempty disables Terraform-managed password rotation; configure any external rotator independently. Default: "".
+#     rotation_period: 90  # Legacy field consumed by the AWS wrapper only; this module does not use it.
+#     rotation_duration: "1h"  # Legacy field consumed by the AWS wrapper only; this module does not use it.
+#     password_rotation_period: 90  # (Optional) Terraform-managed rotation in days when rotation_lambda_name is empty. Default: 90.
 #   advanced:
 #     default_write_concern: "majority"    # (Optional) Write concern. Default: null
 #     javascript: false                    # (Optional) Enable JavaScript. Default: null
@@ -77,14 +77,14 @@ variable "project_name" {
 #     bi:
 #       sample_size: 1000                 # (Optional) BI Connector sample size. Default: null
 #       refresh_interval: 60              # (Optional) BI Connector refresh interval in seconds. Default: null
-#     transaction_lifetime: 30            # (Optional) Transaction lifetime in minutes. Default: null
+#     transaction_lifetime: 30            # (Optional) Transaction lifetime in seconds. Default: null
 #   backup:
 #     enabled: false                      # (Optional) Enable cloud backup. Default: false
 #     hour_of_day: 0                      # (Optional) Backup hour 0-23. Default: 0
 #     minute_of_hour: 0                   # (Optional) Backup minute 0-59. Default: 0
 #     restore_window_days: 1              # (Optional) Restore window in days. Default: 1
-#     auto_export: false                  # (Optional) Enable automatic export. Default: false
-#     export_prefix: ""                   # (Optional) Prefix for exported backup files. Default: null
+#     auto_export: false  # (Optional) Enable automatic export. Module default: null (Atlas default: false).
+#     export_prefix: false  # (Optional) Use organization and project names in export paths. Default: null.
 #     hourly:
 #       interval: 6                       # (Optional) Frequency in hours. Default: 1
 #       retention_unit: "days"            # (Optional) days. Default: "days"
@@ -94,7 +94,7 @@ variable "project_name" {
 #       retention_unit: "days"            # (Optional) days. Default: "days"
 #       retention_value: 7                # (Optional) Retention value. Default: 7
 #     weekly:
-#       interval: 1                       # (Optional) Day of week 1-7. Default: 1
+#       interval: 1                       # (Optional) Day of week (1=Monday … 7=Sunday). Default: 1
 #       retention_unit: "weeks"           # (Optional) weeks. Default: "weeks"
 #       retention_value: 4                # (Optional) Retention value. Default: 4
 #     monthly:
@@ -105,18 +105,24 @@ variable "project_name" {
 #       interval: 1                       # (Optional) Month of year 1-12. Default: 1
 #       retention_unit: "years"           # (Optional) years. Default: "years"
 #       retention_value: 2                # (Optional) Retention value. Default: 2
+#     # Opt in only when needed: a nonempty export block registers a destination even when backups are disabled.
+#     # Enable backups and auto_export to schedule automatic exports.
+#     # Set the export cloud explicitly or fall back to settings.cloud_provider, then AWS.
 #     export:
-#       cloud_provider: "AZURE"           # (Optional) Override export cloud provider: AWS | GCP | AZURE. Default: settings.cloud_provider
-#       bucket_name: ""                   # (Required for AWS) S3 bucket name for export destination
-#       iam_role_id: ""                   # (Required for AWS) IAM role ID (assumed role) for bucket access
-#       service_url: "https://..."        # (Required for GCP/AZURE) Service URL for the export bucket
-#       role_id: "role-id"               # (Required for GCP/AZURE) Role ID for bucket access
-#       frecuency_type: "DAILY"           # (Optional) HOURLY | DAILY | WEEKLY | MONTHLY | YEARLY. Default: "DAILY"
+#       cloud_provider: "AZURE"
+#       bucket_name: "my-container"  # Required for any destination; Azure expects the container name.
+#       role_id: "atlas-azure-role-id"  # Atlas Cloud Provider Access role for Azure.
+#       service_url: "https://myaccount.blob.core.windows.net"  # Azure Blob account endpoint, without the container.
+#     # For AWS export instead, use the S3 bucket name and iam_role_id; omit Azure-only fields.
+#       frequency_type: "weekly"  # weekly, monthly, yearly, or daily with Atlas Support. Module default: "daily".
+#     # service_url is Azure Blob only, not a gs:// URL. Verify other destinations against your Atlas provider version.
+#     # Opt in only when needed. Enable backups and use a listed backup frequency and a distinct valid Atlas region.
+#     # Set the copy cloud explicitly or fall back to settings.cloud_provider, then AWS.
 #     copy:
-#       cloud_provider: "AZURE"           # (Optional) Override cloud provider for copy settings. Default: settings.cloud_provider
-#       frequencies: []                   # (Optional) List of snapshot frequency types to copy.
-#       region_name: "US_EAST_2"          # (Optional) Target Atlas region for copy. Default: deployment region
-#       copy_oplogs: false                # (Optional) Include oplogs in copy. Default: false
+#       cloud_provider: "AZURE"
+#       frequencies: ["DAILY"]
+#       region_name: "US_WEST_2"  # Atlas region name, not the cloud-native name.
+#       copy_oplogs: false
 #   global:
 #     zone_name: "Zone 1"               # (Optional) Zone name for the primary replication spec (GEOSHARDED). Default: null
 #   regions:
